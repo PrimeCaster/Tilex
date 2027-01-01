@@ -1,0 +1,75 @@
+{
+  "LastPresetName": "AI Game Dev",
+  "ShowDividersAfterApply": true,
+  "KeepGroupTogether": true,
+  "MonitorIndex": 0,
+  "LastAppliedSlots": [],
+  "Presets": [
+    {
+      "Name": "AI Game Dev",
+      "Mode": 5,
+      "SplitX": 0.5,
+      "SplitX2": 0.6667,
+      "SplitY": 0.5,
+      "SplitYRight": 0.5,
+      "AutoLaunchMissing": false,
+      "GapPixels": 4,
+      "Slots": [
+        {
+          "Label": "Top-Left",
+          "ProcessName": "blender",
+          "TitleContains": "",
+          "ExecutablePath": "C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe",
+          "Arguments": ""
+        },
+        {
+          "Label": "Top-Right",
+          "ProcessName": "UnrealEditor",
+          "TitleContains": "",
+          "ExecutablePath": "C:\\Program Files\\Epic Games\\UE_5.9\\Engine\\Binaries\\Win64\\UnrealEditor.exe",
+          "Arguments": ""
+        },
+        {
+          "Label": "Bottom-Left",
+          "ProcessName": "Antigravity",
+          "TitleContains": "",
+          "ExecutablePath": "",
+          "Arguments": ""
+        },
+        {
+          "Label": "Bottom-Right",
+          "ProcessName": "Code",
+          "TitleContains": "",
+          "ExecutablePath": "C:\\Users\\<YOU>\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+          "Arguments": ""
+        }
+      ]
+    },
+    {
+      "Name": "Dual Workspace",
+      "Mode": 0,
+      "SplitX": 0.5,
+      "SplitX2": 0.6667,
+      "SplitY": 0.5,
+      "SplitYRight": 0.5,
+      "AutoLaunchMissing": false,
+      "GapPixels": 4,
+      "Slots": [
+        {
+          "Label": "Left",
+          "ProcessName": "chrome",
+          "TitleContains": "",
+          "ExecutablePath": "",
+          "Arguments": ""
+        },
+        {
+          "Label": "Right",
+          "ProcessName": "Code",
+          "TitleContains": "",
+          "ExecutablePath": "",
+          "Arguments": ""
+        }
+      ]
+    }
+  ]
+}
