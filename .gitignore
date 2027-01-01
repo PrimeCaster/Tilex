@@ -1,0 +1,14 @@
+# Local user presets (contains machine-specific executable paths)
+presets.json
+
+# Build output (optional — rebuild anytime with build.ps1)
+bin/
+*.pdb
+*.log
+
+# OS / IDE clutter
+Thumbs.db
+desktop.ini
+.vs/
+.vscode/
+*.user
