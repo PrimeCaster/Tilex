@@ -9,6 +9,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
 
@@ -33,32 +35,42 @@ namespace Tilex
         private const uint VK_L = 0x4C;
         private const uint VK_D = 0x44;
 
-        // Palette
-        private static readonly Brush BgDark = MakeBrush("#0F141F");
-        private static readonly Brush CardBg = MakeBrush("#171E2E");
-        private static readonly Brush CardBgAlt = MakeBrush("#1D263A");
-        private static readonly Brush BorderSubtle = MakeBrush("#2B3752");
-        private static readonly Brush Accent = MakeBrush("#38BDF8");
-        private static readonly Brush AccentHover = MakeBrush("#60A5FA");
-        private static readonly Brush TextPrimary = MakeBrush("#F1F5F9");
-        private static readonly Brush TextMuted = MakeBrush("#94A3B8");
+        // PS5 Pearl-White Light Frosted Palette
+        private static readonly Brush GlassSurface = MakeBrush("#CCFFFFFF");
+        private static readonly Brush GlassTileBg = MakeBrush("#E6FFFFFF");
+        private static readonly Brush GlassTileActive = MakeBrush("#FFFFFFFF");
+        private static readonly Brush GlassCardBorder = MakeBrush("#DCE5F2");
+        private static readonly Brush GlassPaneFill = MakeBrush("#DCE6F5");
+        private static readonly Brush GlassPaneActive = MakeBrush("#0070FF");
+        private static readonly Brush AccentBlue = MakeBrush("#0070FF");
+        private static readonly Brush PsBlue = MakeBrush("#0060E6");
+        private static readonly Brush TextPrimary = MakeBrush("#0F172A");
+        private static readonly Brush TextMuted = MakeBrush("#64748B");
         private static readonly Brush BadgeRunning = MakeBrush("#10B981");
+        private static readonly Brush BadgeRunningTint = MakeBrush("#ECFDF5");
         private static readonly Brush BadgeClosed = MakeBrush("#F59E0B");
-        private static readonly Brush BadgeEmpty = MakeBrush("#475569");
-        private static readonly Brush DangerBg = MakeBrush("#7F1D1D");
+        private static readonly Brush BadgeClosedTint = MakeBrush("#FFFBEB");
+        private static readonly Brush BadgeEmpty = MakeBrush("#94A3B8");
+        private static readonly Brush BadgeEmptyTint = MakeBrush("#F1F5F9");
+        private static readonly Brush WhiteBrush = MakeBrush("#FFFFFF");
 
+        private ResourceDictionary _theme;
         private PresetStoreData _store;
         private LayoutPreset _currentPreset;
         private List<WindowInfo> _openWindows = new List<WindowInfo>();
         private List<ManagedSlot> _activeManagedSlots = new List<ManagedSlot>();
         private Dictionary<LayoutMode, Border> _layoutCards = new Dictionary<LayoutMode, Border>();
+        private Dictionary<LayoutMode, Grid> _layoutCardIcons = new Dictionary<LayoutMode, Grid>();
         private DividerOverlay _overlay = new DividerOverlay();
         private Forms.NotifyIcon _trayIcon;
         private bool _forceExit;
         private bool _suppressUiEvents;
         private CancellationTokenSource _launchCts;
+        private System.Windows.Threading.DispatcherTimer _maximizeVerifyTimer;
+        private List<WindowInfo> _pendingMaximizeTargets;
 
         // UI Controls
+        private Border _shellBorder;
         private ComboBox _presetCombo;
         private TextBox _presetNameBox;
         private ComboBox _monitorCombo;
@@ -81,27 +93,32 @@ namespace Tilex
         {
             _store = PresetStore.Load();
             _currentPreset = PickInitialPreset();
+            _theme = Ps5Theme.GetDictionary();
+            Resources.MergedDictionaries.Add(_theme);
 
-            Title = "Tilex v0.8.9 — Window Layout Manager";
-            Width = 980;
-            Height = 760;
-            MinWidth = 820;
-            MinHeight = 620;
+            Title = "Tilex v0.9 — Window Layout Manager";
+            Width = 1040;
+            Height = 890;
+            MinWidth = 880;
+            MinHeight = 760;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Background = BgDark;
-            Foreground = TextPrimary;
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.NoResize;
             FontFamily = new FontFamily("Segoe UI");
+            UseLayoutRounding = true;
 
             try
             {
-                string icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\assets\tilex.ico");
+                string icoPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\assets\tilex.ico");
                 if (!File.Exists(icoPath))
                 {
-                    icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"assets\tilex.ico");
+                    icoPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"assets\tilex.ico");
                 }
                 if (File.Exists(icoPath))
                 {
-                    System.Windows.Media.Imaging.BitmapImage bi = new System.Windows.Media.Imaging.BitmapImage(new Uri(Path.GetFullPath(icoPath)));
+                    System.Windows.Media.Imaging.BitmapImage bi = new System.Windows.Media.Imaging.BitmapImage(new Uri(System.IO.Path.GetFullPath(icoPath)));
                     Icon = bi;
                 }
             }
@@ -129,6 +146,23 @@ namespace Tilex
             return b;
         }
 
+        private Style GetStyle(string key)
+        {
+            return (Style)_theme[key];
+        }
+
+        private static Brush BuildCosmicBackground()
+        {
+            LinearGradientBrush lg = new LinearGradientBrush();
+            lg.StartPoint = new Point(0, 0);
+            lg.EndPoint = new Point(1, 1);
+            lg.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#F8FBFF"), 0.0));
+            lg.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#EDF3FC"), 0.5));
+            lg.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#E2EBF8"), 1.0));
+            lg.Freeze();
+            return lg;
+        }
+
         private LayoutPreset PickInitialPreset()
         {
             if (_store.Presets.Count == 0)
@@ -147,53 +181,137 @@ namespace Tilex
 
         private UIElement BuildUi()
         {
-            Grid root = new Grid();
-            root.Margin = new Thickness(18, 16, 18, 14);
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Header
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Layout cards
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Body
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Footer
+            // Outer transparent margin holds soft PS5 ambient window shadow
+            Grid outerWrap = new Grid { Margin = new Thickness(18) };
 
-            // ===== HEADER =====
-            Grid header = new Grid();
-            header.Margin = new Thickness(0, 0, 0, 14);
+            _shellBorder = new Border
+            {
+                CornerRadius = new CornerRadius(26),
+                Background = BuildCosmicBackground(),
+                BorderBrush = MakeBrush("#FFFFFF"),
+                BorderThickness = new Thickness(1.5),
+                ClipToBounds = true
+            };
+            _shellBorder.Effect = new DropShadowEffect
+            {
+                Color = (Color)ColorConverter.ConvertFromString("#1E3A5F"),
+                BlurRadius = 26,
+                ShadowDepth = 8,
+                Opacity = 0.24
+            };
+
+            Grid shellContent = new Grid();
+
+            // Soft PS5 pastel sky-blue & periwinkle ambient glows
+            Canvas glowCanvas = new Canvas { IsHitTestVisible = false };
+            Ellipse topGlow = new Ellipse { Width = 680, Height = 380, Opacity = 0.55 };
+            RadialGradientBrush rg1 = new RadialGradientBrush();
+            rg1.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#BAE6FD"), 0.0));
+            rg1.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00BAE6FD"), 1.0));
+            topGlow.Fill = rg1;
+            Canvas.SetLeft(topGlow, -150);
+            Canvas.SetTop(topGlow, -170);
+            glowCanvas.Children.Add(topGlow);
+
+            Ellipse sideGlow = new Ellipse { Width = 580, Height = 440, Opacity = 0.45 };
+            RadialGradientBrush rg2 = new RadialGradientBrush();
+            rg2.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#C7D2FE"), 0.0));
+            rg2.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00C7D2FE"), 1.0));
+            sideGlow.Fill = rg2;
+            Canvas.SetLeft(sideGlow, 560);
+            Canvas.SetTop(sideGlow, 370);
+            glowCanvas.Children.Add(sideGlow);
+            shellContent.Children.Add(glowCanvas);
+
+            Grid root = new Grid { Margin = new Thickness(24, 18, 24, 20) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Custom Header / Drag Bar
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // PS5 Layout Tiles
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // Body
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // Footer pill bar
+
+            // ===== CUSTOM DRAGGABLE HEADER (PS5 Top Bar) =====
+            Grid header = new Grid { Margin = new Thickness(0, 0, 0, 18), Background = Brushes.Transparent };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (e.ButtonState == MouseButtonState.Pressed)
+                {
+                    try { DragMove(); } catch { }
+                }
+            };
 
-            StackPanel brand = new StackPanel();
-            TextBlock titleTb = new TextBlock();
-            titleTb.Text = "TILEX  v0.8.9";
-            titleTb.FontSize = 24;
-            titleTb.FontWeight = FontWeights.Bold;
-            titleTb.Foreground = Accent;
-            TextBlock subTb = new TextBlock();
-            subTb.Text = "Native 2 / 3 / 4-split window manager with live cursor-draggable seams  |  Ctrl+Alt+L Picker  •  Ctrl+Alt+D Dividers";
-            subTb.FontSize = 12;
-            subTb.Foreground = TextMuted;
-            subTb.Margin = new Thickness(0, 2, 0, 0);
-            brand.Children.Add(titleTb);
-            brand.Children.Add(subTb);
-            Grid.SetColumn(brand, 0);
-            header.Children.Add(brand);
+            StackPanel brandRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            // Crisp minimalist 2x2 rounded logo mark
+            Border logoMark = new Border
+            {
+                Width = 38,
+                Height = 38,
+                CornerRadius = new CornerRadius(12),
+                Background = WhiteBrush,
+                BorderBrush = MakeBrush("#DCE5F2"),
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 0, 12, 0),
+                Padding = new Thickness(7)
+            };
+            logoMark.Effect = new DropShadowEffect { Color = (Color)ColorConverter.ConvertFromString("#0070FF"), BlurRadius = 10, ShadowDepth = 2, Opacity = 0.14 };
+            UniformGrid logoGrid = new UniformGrid { Rows = 2, Columns = 2 };
+            logoGrid.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = MakeBrush("#0070FF"), Margin = new Thickness(1.5) });
+            logoGrid.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = MakeBrush("#38BDF8"), Margin = new Thickness(1.5) });
+            logoGrid.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = MakeBrush("#818CF8"), Margin = new Thickness(1.5) });
+            logoGrid.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = MakeBrush("#34D399"), Margin = new Thickness(1.5) });
+            logoMark.Child = logoGrid;
+            brandRow.Children.Add(logoMark);
 
-            StackPanel monPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            TextBlock monLbl = new TextBlock { Text = "Display:", Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-            _monitorCombo = new ComboBox { Width = 210, Height = 30, VerticalContentAlignment = VerticalAlignment.Center };
+            StackPanel brandText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            StackPanel titleLine = new StackPanel { Orientation = Orientation.Horizontal };
+            titleLine.Children.Add(new TextBlock
+            {
+                Text = "Tilex",
+                FontSize = 23,
+                FontWeight = FontWeights.Bold,
+                Foreground = TextPrimary,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            Border verPill = new Border
+            {
+                Background = MakeBrush("#E0F2FE"),
+                BorderBrush = MakeBrush("#BAE6FD"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(8, 2, 8, 2),
+                Margin = new Thickness(9, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            verPill.Child = new TextBlock { Text = "v0.9", FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = MakeBrush("#0369A1") };
+            titleLine.Children.Add(verPill);
+            brandText.Children.Add(titleLine);
+
+            brandText.Children.Add(new TextBlock
+            {
+                Text = "Ctrl + Alt + L  Picker   •   Ctrl + Alt + D  Live Seams",
+                FontSize = 11.5,
+                Foreground = TextMuted,
+                Margin = new Thickness(0, 1, 0, 0)
+            });
+            brandRow.Children.Add(brandText);
+            Grid.SetColumn(brandRow, 0);
+            header.Children.Add(brandRow);
+
+            // Display selector pill
+            StackPanel monPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 14, 0) };
+            monPanel.Children.Add(new TextBlock { Text = "Display", FontSize = 12, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+            _monitorCombo = new ComboBox { Width = 200, Style = GetStyle("Ps5ComboBox") };
             Forms.Screen[] screens = Forms.Screen.AllScreens;
             for (int i = 0; i < screens.Length; i++)
             {
                 Forms.Screen sc = screens[i];
                 string tag = sc.Primary ? "Primary" : "Monitor " + (i + 1);
-                _monitorCombo.Items.Add(string.Format("{0}: {1}×{2}", tag, sc.WorkingArea.Width, sc.WorkingArea.Height));
+                _monitorCombo.Items.Add(string.Format("{0}  ({1}×{2})", tag, sc.WorkingArea.Width, sc.WorkingArea.Height));
             }
-            if (_store.MonitorIndex >= 0 && _store.MonitorIndex < _monitorCombo.Items.Count)
-            {
-                _monitorCombo.SelectedIndex = _store.MonitorIndex;
-            }
-            else if (_monitorCombo.Items.Count > 0)
-            {
-                _monitorCombo.SelectedIndex = 0;
-            }
+            if (_store.MonitorIndex >= 0 && _store.MonitorIndex < _monitorCombo.Items.Count) _monitorCombo.SelectedIndex = _store.MonitorIndex;
+            else if (_monitorCombo.Items.Count > 0) _monitorCombo.SelectedIndex = 0;
             _monitorCombo.SelectionChanged += delegate
             {
                 if (_suppressUiEvents) return;
@@ -201,34 +319,34 @@ namespace Tilex
                 PresetStore.Save(_store);
                 UpdateMiniPreview();
             };
-            monPanel.Children.Add(monLbl);
             monPanel.Children.Add(_monitorCombo);
             Grid.SetColumn(monPanel, 1);
             header.Children.Add(monPanel);
 
+            // Minimal circular window chrome buttons (- and X to tray)
+            StackPanel chromeBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            Button minBtn = new Button { Content = "—", Style = GetStyle("Ps5ChromeButton"), Margin = new Thickness(0, 0, 7, 0), ToolTip = "Minimize" };
+            minBtn.Click += delegate { WindowState = WindowState.Minimized; };
+            Button closeBtn = new Button { Content = "✕", Style = GetStyle("Ps5ChromeCloseButton"), ToolTip = "Minimize to Tray" };
+            closeBtn.Click += delegate { Close(); };
+            chromeBtns.Children.Add(minBtn);
+            chromeBtns.Children.Add(closeBtn);
+            Grid.SetColumn(chromeBtns, 2);
+            header.Children.Add(chromeBtns);
+
             Grid.SetRow(header, 0);
             root.Children.Add(header);
 
-            // ===== LAYOUT PICKER CARDS =====
-            Border cardsContainer = new Border
+            // ===== PS5 HOME SCREEN LAYOUT TILES =====
+            StackPanel tilesSection = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
+            tilesSection.Children.Add(new TextBlock
             {
-                Background = CardBg,
-                BorderBrush = BorderSubtle,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(12, 10, 12, 10),
-                Margin = new Thickness(0, 0, 0, 14)
-            };
-            StackPanel cardsOuter = new StackPanel();
-            TextBlock layoutHdr = new TextBlock
-            {
-                Text = "1. CHOOSE SPLIT LAYOUT",
-                FontSize = 11,
+                Text = "Split Layouts",
+                FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = TextMuted,
-                Margin = new Thickness(2, 0, 0, 8)
-            };
-            cardsOuter.Children.Add(layoutHdr);
+                Margin = new Thickness(4, 0, 0, 10)
+            });
 
             UniformGrid cardsGrid = new UniformGrid { Columns = 6 };
             for (int i = 0; i < LayoutMeta.All.Length; i++)
@@ -238,52 +356,41 @@ namespace Tilex
                 _layoutCards.Add(meta.Mode, card);
                 cardsGrid.Children.Add(card);
             }
-            cardsOuter.Children.Add(cardsGrid);
-            cardsContainer.Child = cardsOuter;
-            Grid.SetRow(cardsContainer, 1);
-            root.Children.Add(cardsContainer);
+            tilesSection.Children.Add(cardsGrid);
+            Grid.SetRow(tilesSection, 1);
+            root.Children.Add(tilesSection);
 
-            // ===== BODY (Slots Left + Presets/Ratios Right) =====
+            // ===== BODY (Zone Tiles Left + Presets & Proportions Right) =====
             Grid body = new Grid();
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
-            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.58, GridUnitType.Star) });
+            body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 
-            // Left: App Slots
-            Border slotsCard = new Border
-            {
-                Background = CardBg,
-                BorderBrush = BorderSubtle,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(14)
-            };
+            // Left: Glass Zone Cards Container
+            Border slotsCard = MakeGlassCard(20, new Thickness(18));
             Grid slotsOuter = new Grid();
             slotsOuter.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             slotsOuter.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            Grid slotsHdrRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+            Grid slotsHdrRow = new Grid { Margin = new Thickness(2, 0, 2, 12) };
             slotsHdrRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             slotsHdrRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            TextBlock slotsHdr = new TextBlock
+            slotsHdrRow.Children.Add(new TextBlock
             {
-                Text = "2. ASSIGN APPS TO ZONES",
-                FontSize = 11,
+                Text = "Assigned Zones",
+                FontSize = 14,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = TextMuted,
+                Foreground = TextPrimary,
                 VerticalAlignment = VerticalAlignment.Center
-            };
-            Button refreshBtn = MakeButton("↻ Refresh Windows", CardBgAlt, TextPrimary, false);
-            refreshBtn.Padding = new Thickness(10, 5, 10, 5);
+            });
+            Button refreshBtn = new Button { Content = "↻  Refresh", Style = GetStyle("Ps5GlassButton"), Padding = new Thickness(13, 5, 13, 5), FontSize = 11.5 };
             refreshBtn.Click += delegate { RefreshWindowsList(true); };
-            Grid.SetColumn(slotsHdr, 0);
             Grid.SetColumn(refreshBtn, 1);
-            slotsHdrRow.Children.Add(slotsHdr);
             slotsHdrRow.Children.Add(refreshBtn);
             Grid.SetRow(slotsHdrRow, 0);
             slotsOuter.Children.Add(slotsHdrRow);
 
-            ScrollViewer sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            ScrollViewer sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 4, 0) };
             _slotsPanel = new StackPanel();
             sv.Content = _slotsPanel;
             Grid.SetRow(sv, 1);
@@ -292,46 +399,26 @@ namespace Tilex
             Grid.SetColumn(slotsCard, 0);
             body.Children.Add(slotsCard);
 
-            // Right: Presets + Split Ratios
+            // Right Column
             StackPanel rightCol = new StackPanel();
 
-            // Presets Card
-            Border presetCard = new Border
-            {
-                Background = CardBg,
-                BorderBrush = BorderSubtle,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(14),
-                Margin = new Thickness(0, 0, 0, 12)
-            };
+            // Presets Glass Card
+            Border presetCard = MakeGlassCard(20, new Thickness(16, 13, 16, 13));
+            presetCard.Margin = new Thickness(0, 0, 0, 12);
             StackPanel pStack = new StackPanel();
-            pStack.Children.Add(new TextBlock { Text = "PRESETS", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = TextMuted, Margin = new Thickness(0, 0, 0, 8) });
+            pStack.Children.Add(new TextBlock { Text = "Presets", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = TextPrimary, Margin = new Thickness(0, 0, 0, 8) });
 
-            _presetCombo = new ComboBox { Height = 30, Margin = new Thickness(0, 0, 0, 8), VerticalContentAlignment = VerticalAlignment.Center };
+            _presetCombo = new ComboBox { Style = GetStyle("Ps5ComboBox"), Margin = new Thickness(0, 0, 0, 8) };
             _presetCombo.SelectionChanged += OnPresetSelected;
             pStack.Children.Add(_presetCombo);
 
-            TextBlock pNameLbl = new TextBlock { Text = "Preset name", FontSize = 11, Foreground = TextMuted, Margin = new Thickness(0, 0, 0, 3) };
-            pStack.Children.Add(pNameLbl);
-            _presetNameBox = new TextBox
-            {
-                Height = 28,
-                Background = CardBgAlt,
-                Foreground = TextPrimary,
-                BorderBrush = BorderSubtle,
-                Padding = new Thickness(6, 3, 6, 3),
-                Margin = new Thickness(0, 0, 0, 8),
-                CaretBrush = Accent
-            };
+            _presetNameBox = new TextBox { Height = 34, Style = GetStyle("Ps5TextBox"), Margin = new Thickness(0, 0, 0, 8), ToolTip = "Preset name" };
             pStack.Children.Add(_presetNameBox);
 
             UniformGrid pBtns = new UniformGrid { Columns = 2 };
-            Button saveBtn = MakeButton("Save / Update", CardBgAlt, Accent, false);
-            saveBtn.Margin = new Thickness(0, 0, 4, 0);
+            Button saveBtn = new Button { Content = "Save / Update", Style = GetStyle("Ps5GlassButton"), Margin = new Thickness(0, 0, 5, 0) };
             saveBtn.Click += delegate { SaveCurrentPreset(); };
-            Button delBtn = MakeButton("Delete", DangerBg, TextPrimary, false);
-            delBtn.Margin = new Thickness(4, 0, 0, 0);
+            Button delBtn = new Button { Content = "Delete", Style = GetStyle("Ps5DangerButton"), Margin = new Thickness(5, 0, 0, 0) };
             delBtn.Click += delegate { DeleteSelectedPreset(); };
             pBtns.Children.Add(saveBtn);
             pBtns.Children.Add(delBtn);
@@ -339,23 +426,14 @@ namespace Tilex
             presetCard.Child = pStack;
             rightCol.Children.Add(presetCard);
 
-            // Split Ratios + Live Preview Card
-            Border ratioCard = new Border
-            {
-                Background = CardBg,
-                BorderBrush = BorderSubtle,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(14)
-            };
+            // Split Proportions + Live Glass Preview
+            Border ratioCard = MakeGlassCard(20, new Thickness(16, 13, 16, 13));
             StackPanel rStack = new StackPanel();
             Grid rHdrRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
             rHdrRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             rHdrRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            rHdrRow.Children.Add(new TextBlock { Text = "SPLIT PROPORTIONS", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = TextMuted, VerticalAlignment = VerticalAlignment.Center });
-            Button resetBtn = MakeButton("Reset Equal", CardBgAlt, TextPrimary, false);
-            resetBtn.Padding = new Thickness(8, 3, 8, 3);
-            resetBtn.FontSize = 11;
+            rHdrRow.Children.Add(new TextBlock { Text = "Proportions", FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = TextPrimary, VerticalAlignment = VerticalAlignment.Center });
+            Button resetBtn = new Button { Content = "Reset Equal", Style = GetStyle("Ps5GlassButton"), Padding = new Thickness(11, 4, 11, 4), FontSize = 11 };
             resetBtn.Click += delegate { ResetRatiosEqual(); };
             Grid.SetColumn(resetBtn, 1);
             rHdrRow.Children.Add(resetBtn);
@@ -363,48 +441,39 @@ namespace Tilex
 
             Border previewOuter = new Border
             {
-                Height = 128,
-                Background = BgDark,
-                BorderBrush = BorderSubtle,
+                Height = 108,
+                Background = MakeBrush("#EEF4FC"),
+                BorderBrush = MakeBrush("#DCE5F2"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
+                CornerRadius = new CornerRadius(14),
                 Padding = new Thickness(6),
-                Margin = new Thickness(0, 0, 0, 10)
+                Margin = new Thickness(0, 0, 0, 8)
             };
             _miniPreviewGrid = new Grid();
             previewOuter.Child = _miniPreviewGrid;
             rStack.Children.Add(previewOuter);
 
-            _ratioLabel = new TextBlock { FontSize = 12, Foreground = Accent, Margin = new Thickness(0, 0, 0, 8) };
+            _ratioLabel = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = AccentBlue, Margin = new Thickness(2, 0, 0, 8) };
             rStack.Children.Add(_ratioLabel);
 
-            rStack.Children.Add(new TextBlock { Text = "Vertical split (X)", FontSize = 11, Foreground = TextMuted });
-            _ratioXSlider = new Slider { Minimum = 15, Maximum = 85, TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0, 2, 0, 6) };
+            rStack.Children.Add(new TextBlock { Text = "Vertical split (X)", FontSize = 11.5, Foreground = TextMuted });
+            _ratioXSlider = new Slider { Minimum = 15, Maximum = 85, TickFrequency = 1, IsSnapToTickEnabled = true, Style = GetStyle("Ps5Slider"), Margin = new Thickness(0, 2, 0, 6) };
             _ratioXSlider.ValueChanged += OnRatioSliderChanged;
             rStack.Children.Add(_ratioXSlider);
 
             _ratioX2Row = new StackPanel();
-            _ratioX2Row.Children.Add(new TextBlock { Text = "Second column split (X2)", FontSize = 11, Foreground = TextMuted });
-            _ratioX2Slider = new Slider { Minimum = 30, Maximum = 90, TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0, 2, 0, 6) };
+            _ratioX2Row.Children.Add(new TextBlock { Text = "Second column (X2)", FontSize = 11.5, Foreground = TextMuted });
+            _ratioX2Slider = new Slider { Minimum = 30, Maximum = 90, TickFrequency = 1, IsSnapToTickEnabled = true, Style = GetStyle("Ps5Slider"), Margin = new Thickness(0, 2, 0, 6) };
             _ratioX2Slider.ValueChanged += OnRatioSliderChanged;
             _ratioX2Row.Children.Add(_ratioX2Slider);
             rStack.Children.Add(_ratioX2Row);
 
             _ratioYRow = new StackPanel();
-            _ratioYRow.Children.Add(new TextBlock { Text = "Horizontal split (Y)", FontSize = 11, Foreground = TextMuted });
-            _ratioYSlider = new Slider { Minimum = 15, Maximum = 85, TickFrequency = 1, IsSnapToTickEnabled = true, Margin = new Thickness(0, 2, 0, 2) };
+            _ratioYRow.Children.Add(new TextBlock { Text = "Horizontal split (Y)", FontSize = 11.5, Foreground = TextMuted });
+            _ratioYSlider = new Slider { Minimum = 15, Maximum = 85, TickFrequency = 1, IsSnapToTickEnabled = true, Style = GetStyle("Ps5Slider"), Margin = new Thickness(0, 2, 0, 2) };
             _ratioYSlider.ValueChanged += OnRatioSliderChanged;
             _ratioYRow.Children.Add(_ratioYSlider);
             rStack.Children.Add(_ratioYRow);
-
-            rStack.Children.Add(new TextBlock
-            {
-                Text = "Tip: Drag the translucent bars between tiled windows anytime to resize all adjacent apps together. Double-click a bar to reset 50/50.",
-                FontSize = 11,
-                Foreground = TextMuted,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 8, 0, 0)
-            });
 
             ratioCard.Child = rStack;
             rightCol.Children.Add(ratioCard);
@@ -415,38 +484,31 @@ namespace Tilex
             Grid.SetRow(body, 2);
             root.Children.Add(body);
 
-            // ===== FOOTER =====
-            Border footer = new Border
-            {
-                Background = CardBg,
-                BorderBrush = BorderSubtle,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(14, 10, 14, 10),
-                Margin = new Thickness(0, 14, 0, 0)
-            };
+            // ===== FLOATING FOOTER ACTION BAR =====
+            Border footer = MakeGlassCard(20, new Thickness(18, 13, 18, 13));
+            footer.Margin = new Thickness(0, 16, 0, 0);
             Grid fGrid = new Grid();
             fGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             fGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            StackPanel fLeft = new StackPanel();
+            StackPanel fLeft = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             WrapPanel checks = new WrapPanel { Orientation = Orientation.Horizontal };
+
             _autoLaunchCheck = new CheckBox
             {
-                Content = "Auto-launch missing apps",
-                Foreground = TextPrimary,
-                Margin = new Thickness(0, 0, 18, 0),
-                VerticalContentAlignment = VerticalAlignment.Center
+                Content = "Auto-launch missing",
+                Style = GetStyle("Ps5ToggleSwitch"),
+                Margin = new Thickness(0, 0, 18, 4)
             };
             _autoLaunchCheck.Checked += delegate { if (!_suppressUiEvents) _currentPreset.AutoLaunchMissing = true; };
             _autoLaunchCheck.Unchecked += delegate { if (!_suppressUiEvents) _currentPreset.AutoLaunchMissing = false; };
 
             _showDividersCheck = new CheckBox
             {
-                Content = "Show live draggable seam dividers",
-                Foreground = TextPrimary,
+                Content = "Live seam dividers",
+                Style = GetStyle("Ps5ToggleSwitch"),
                 IsChecked = _store.ShowDividersAfterApply,
-                VerticalContentAlignment = VerticalAlignment.Center
+                Margin = new Thickness(0, 0, 18, 4)
             };
             _showDividersCheck.Checked += delegate
             {
@@ -460,14 +522,14 @@ namespace Tilex
                 _store.ShowDividersAfterApply = false;
                 PresetStore.Save(_store);
             };
+
             _keepTogetherCheck = new CheckBox
             {
-                Content = "Keep split group together on top",
-                Foreground = TextPrimary,
+                Content = "Keep group on top",
+                Style = GetStyle("Ps5ToggleSwitch"),
                 IsChecked = _store.KeepGroupTogether,
-                Margin = new Thickness(18, 0, 0, 0),
-                VerticalContentAlignment = VerticalAlignment.Center,
-                ToolTip = "When returning to any split app from an unrelated app, lifts all split apps together above it."
+                Margin = new Thickness(0, 0, 0, 4),
+                ToolTip = "When returning from an unrelated app to any split window, lifts all split apps together."
             };
             _keepTogetherCheck.Checked += delegate
             {
@@ -483,6 +545,7 @@ namespace Tilex
                 _overlay.SetKeepGroupTogether(false);
                 PresetStore.Save(_store);
             };
+
             checks.Children.Add(_autoLaunchCheck);
             checks.Children.Add(_showDividersCheck);
             checks.Children.Add(_keepTogetherCheck);
@@ -490,24 +553,30 @@ namespace Tilex
 
             _statusText = new TextBlock
             {
-                Text = "Ready — pick a layout and click Apply Layout.",
+                Text = "Ready — pick a layout tile and press Apply Layout.",
                 FontSize = 11.5,
                 Foreground = TextMuted,
-                Margin = new Thickness(0, 5, 0, 0)
+                Margin = new Thickness(2, 4, 0, 0)
             };
             fLeft.Children.Add(_statusText);
             Grid.SetColumn(fLeft, 0);
             fGrid.Children.Add(fLeft);
 
-            StackPanel fRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            _toggleDividersBtn = MakeButton("Show Dividers", CardBgAlt, TextPrimary, false);
-            _toggleDividersBtn.Margin = new Thickness(0, 0, 8, 0);
-            _toggleDividersBtn.Padding = new Thickness(12, 8, 12, 8);
+            StackPanel fRight = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+            _toggleDividersBtn = new Button
+            {
+                Content = "Show Seams",
+                Style = GetStyle("Ps5GlassButton"),
+                Padding = new Thickness(16, 9, 16, 9),
+                Margin = new Thickness(0, 0, 10, 0)
+            };
             _toggleDividersBtn.Click += delegate { ToggleDividers(); };
 
-            _applyBtn = MakeButton("Apply Layout", Accent, MakeBrush("#08101C"), true);
-            _applyBtn.Padding = new Thickness(20, 8, 20, 8);
-            _applyBtn.FontSize = 13.5;
+            _applyBtn = new Button
+            {
+                Content = "Apply Layout",
+                Style = GetStyle("Ps5PrimaryButton")
+            };
             _applyBtn.Click += delegate { ApplyCurrentLayout(); };
 
             fRight.Children.Add(_toggleDividersBtn);
@@ -519,40 +588,80 @@ namespace Tilex
             Grid.SetRow(footer, 3);
             root.Children.Add(footer);
 
-            return root;
+            shellContent.Children.Add(root);
+            _shellBorder.Child = shellContent;
+            outerWrap.Children.Add(_shellBorder);
+            return outerWrap;
+        }
+
+        private static Border MakeGlassCard(double radius, Thickness padding)
+        {
+            Border b = new Border
+            {
+                Background = MakeBrush("#D6FFFFFF"),
+                BorderBrush = MakeBrush("#DCE5F2"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(radius),
+                Padding = padding
+            };
+            b.Effect = new DropShadowEffect
+            {
+                Color = (Color)ColorConverter.ConvertFromString("#1E3A5F"),
+                BlurRadius = 18,
+                ShadowDepth = 4,
+                Opacity = 0.08
+            };
+            return b;
         }
 
         private Border BuildLayoutCard(LayoutMeta meta)
         {
             Border b = new Border
             {
-                Background = CardBgAlt,
-                BorderBrush = BorderSubtle,
+                Background = MakeBrush("#D9FFFFFF"),
+                BorderBrush = MakeBrush("#DCE5F2"),
                 BorderThickness = new Thickness(1.5),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(8),
-                Margin = new Thickness(4, 0, 4, 0),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                Tag = meta.Mode
+                CornerRadius = new CornerRadius(18),
+                Padding = new Thickness(12, 13, 12, 11),
+                Margin = new Thickness(5, 0, 5, 0),
+                Cursor = Cursors.Hand,
+                Tag = meta.Mode,
+                ToolTip = meta.DisplayName
             };
 
             StackPanel sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-            Grid iconGrid = new Grid { Width = 68, Height = 44, Margin = new Thickness(0, 0, 0, 6) };
-            FillLayoutDiagram(iconGrid, meta.Mode, 0.5, 2.0 / 3.0, 0.5, false);
+            Grid iconGrid = new Grid { Width = 78, Height = 50, Margin = new Thickness(0, 0, 0, 9) };
+            FillLayoutDiagram(iconGrid, meta.Mode, 0.5, 2.0 / 3.0, 0.5, false, false);
+            _layoutCardIcons.Add(meta.Mode, iconGrid);
             sp.Children.Add(iconGrid);
 
             TextBlock lbl = new TextBlock
             {
                 Text = meta.ShortLabel,
                 FontWeight = FontWeights.SemiBold,
-                FontSize = 12,
+                FontSize = 12.5,
                 Foreground = TextPrimary,
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             sp.Children.Add(lbl);
             b.Child = sp;
-            b.ToolTip = meta.DisplayName;
 
+            b.MouseEnter += delegate
+            {
+                if (_currentPreset.Mode != meta.Mode)
+                {
+                    b.BorderBrush = MakeBrush("#93C5FD");
+                    b.Background = MakeBrush("#FFFFFF");
+                }
+            };
+            b.MouseLeave += delegate
+            {
+                if (_currentPreset.Mode != meta.Mode)
+                {
+                    b.BorderBrush = MakeBrush("#DCE5F2");
+                    b.Background = MakeBrush("#D9FFFFFF");
+                }
+            };
             b.MouseLeftButtonUp += delegate
             {
                 _currentPreset.Mode = meta.Mode;
@@ -564,7 +673,7 @@ namespace Tilex
             return b;
         }
 
-        private void FillLayoutDiagram(Grid target, LayoutMode mode, double sx, double sx2, double sy, bool showLabels)
+        private void FillLayoutDiagram(Grid target, LayoutMode mode, double sx, double sx2, double sy, bool showLabels, bool activeCard)
         {
             target.Children.Clear();
             target.RowDefinitions.Clear();
@@ -575,8 +684,10 @@ namespace Tilex
             double lx2 = LayoutEngine.Clamp(sx2, lx + 0.12, 0.90);
 
             string[] names = LayoutMeta.Get(mode).SlotLabels;
-            Brush fill = MakeBrush("#273553");
-            Brush stroke = MakeBrush("#3E547F");
+            Brush fill = showLabels ? MakeBrush("#FFFFFF") : (activeCard ? MakeBrush("#DBEAFE") : GlassPaneFill);
+            Brush stroke = showLabels ? MakeBrush("#CBD5E1") : (activeCard ? MakeBrush("#0070FF") : MakeBrush("#BACCE6"));
+            double cr = showLabels ? 9 : 5;
+            double mrg = showLabels ? 3 : 2;
 
             Action<int, int, int, int, int> addCell = delegate(int row, int col, int rowSpan, int colSpan, int slotIdx)
             {
@@ -584,18 +695,18 @@ namespace Tilex
                 {
                     Background = fill,
                     BorderBrush = stroke,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(3),
-                    Margin = new Thickness(1.5)
+                    BorderThickness = new Thickness(showLabels ? 1 : 0.6),
+                    CornerRadius = new CornerRadius(cr),
+                    Margin = new Thickness(mrg)
                 };
                 if (showLabels && slotIdx < names.Length)
                 {
                     string proc = (_currentPreset.Slots != null && slotIdx < _currentPreset.Slots.Count) ? _currentPreset.Slots[slotIdx].ProcessName : "";
                     StackPanel info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-                    info.Children.Add(new TextBlock { Text = names[slotIdx], FontSize = 10, Foreground = TextMuted, HorizontalAlignment = HorizontalAlignment.Center });
+                    info.Children.Add(new TextBlock { Text = names[slotIdx], FontSize = 9.5, Foreground = TextMuted, HorizontalAlignment = HorizontalAlignment.Center });
                     if (!string.IsNullOrWhiteSpace(proc))
                     {
-                        info.Children.Add(new TextBlock { Text = proc, FontSize = 10.5, FontWeight = FontWeights.SemiBold, Foreground = TextPrimary, HorizontalAlignment = HorizontalAlignment.Center });
+                        info.Children.Add(new TextBlock { Text = proc, FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = TextPrimary, HorizontalAlignment = HorizontalAlignment.Center });
                     }
                     cell.Child = info;
                 }
@@ -668,22 +779,6 @@ namespace Tilex
             }
         }
 
-        private static Button MakeButton(string text, Brush bg, Brush fg, bool bold)
-        {
-            Button btn = new Button
-            {
-                Content = text,
-                Background = bg,
-                Foreground = fg,
-                BorderBrush = BorderSubtle,
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(12, 6, 12, 6),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                FontWeight = bold ? FontWeights.Bold : FontWeights.Normal
-            };
-            return btn;
-        }
-
         private void OnSourceInitialized(object sender, EventArgs e)
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
@@ -720,12 +815,12 @@ namespace Tilex
         private void SetupTrayIcon()
         {
             _trayIcon = new Forms.NotifyIcon();
-            _trayIcon.Text = "Tilex — Window Layout Manager (Ctrl+Alt+L)";
+            _trayIcon.Text = "Tilex v0.9 — Window Layout Manager (Ctrl+Alt+L)";
             try
             {
-                string icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\assets\tilex.ico");
-                if (!File.Exists(icoPath)) icoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"assets\tilex.ico");
-                if (File.Exists(icoPath)) _trayIcon.Icon = new Drawing.Icon(Path.GetFullPath(icoPath));
+                string icoPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\assets\tilex.ico");
+                if (!File.Exists(icoPath)) icoPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"assets\tilex.ico");
+                if (File.Exists(icoPath)) _trayIcon.Icon = new Drawing.Icon(System.IO.Path.GetFullPath(icoPath));
                 else _trayIcon.Icon = Drawing.SystemIcons.Application;
             }
             catch
@@ -803,6 +898,7 @@ namespace Tilex
                 return;
             }
             if (_launchCts != null) _launchCts.Cancel();
+            if (_maximizeVerifyTimer != null) _maximizeVerifyTimer.Stop();
             _overlay.Dispose();
         }
 
@@ -919,11 +1015,34 @@ namespace Tilex
             _presetNameBox.Text = _currentPreset.Name;
             _autoLaunchCheck.IsChecked = _currentPreset.AutoLaunchMissing;
 
+            // Signature PS5 luminous PlayStation-Blue focus halo on light pearl selected tile
             foreach (KeyValuePair<LayoutMode, Border> kv in _layoutCards)
             {
                 bool active = (kv.Key == _currentPreset.Mode);
-                kv.Value.BorderBrush = active ? Accent : BorderSubtle;
-                kv.Value.Background = active ? MakeBrush("#223250") : CardBgAlt;
+                if (active)
+                {
+                    kv.Value.BorderBrush = AccentBlue;
+                    kv.Value.BorderThickness = new Thickness(2.2);
+                    kv.Value.Background = WhiteBrush;
+                    kv.Value.Effect = new DropShadowEffect
+                    {
+                        Color = (Color)ColorConverter.ConvertFromString("#38BDF8"),
+                        BlurRadius = 18,
+                        ShadowDepth = 4,
+                        Opacity = 0.34
+                    };
+                }
+                else
+                {
+                    kv.Value.BorderBrush = MakeBrush("#DCE5F2");
+                    kv.Value.BorderThickness = new Thickness(1.5);
+                    kv.Value.Background = MakeBrush("#D9FFFFFF");
+                    kv.Value.Effect = null;
+                }
+                if (_layoutCardIcons.ContainsKey(kv.Key))
+                {
+                    FillLayoutDiagram(_layoutCardIcons[kv.Key], kv.Key, 0.5, 2.0 / 3.0, 0.5, false, active);
+                }
             }
 
             _ratioXSlider.Value = Math.Round(_currentPreset.SplitX * 100.0);
@@ -956,52 +1075,66 @@ namespace Tilex
 
                 Border card = new Border
                 {
-                    Background = CardBgAlt,
-                    BorderBrush = BorderSubtle,
+                    Background = MakeBrush("#F2FFFFFF"),
+                    BorderBrush = MakeBrush("#DCE5F2"),
                     BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(8),
-                    Padding = new Thickness(12, 10, 12, 10),
+                    CornerRadius = new CornerRadius(16),
+                    Padding = new Thickness(14, 12, 14, 12),
                     Margin = new Thickness(0, 0, 0, 10)
                 };
                 StackPanel sp = new StackPanel();
 
-                // Row 1: Slot label + Running/Closed badge
-                Grid topRow = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+                // Row 1: Slot label + modern glowing status dot pill
+                Grid topRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
                 topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 topRow.Children.Add(new TextBlock
                 {
-                    Text = string.Format("Zone {0}:  {1}", slotIndex + 1, meta.SlotLabels[slotIndex]),
+                    Text = string.Format("Zone {0}   •   {1}", slotIndex + 1, meta.SlotLabels[slotIndex]),
                     FontWeight = FontWeights.SemiBold,
                     FontSize = 13,
-                    Foreground = TextPrimary
+                    Foreground = TextPrimary,
+                    VerticalAlignment = VerticalAlignment.Center
                 });
 
-                Border badge = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(7, 2, 7, 2) };
-                TextBlock badgeTxt = new TextBlock { FontSize = 10, FontWeight = FontWeights.Bold, Foreground = MakeBrush("#08101C") };
+                Border badge = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 3, 9, 3), BorderThickness = new Thickness(1) };
+                StackPanel badgeSp = new StackPanel { Orientation = Orientation.Horizontal };
+                Ellipse dot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+                TextBlock badgeTxt = new TextBlock { FontSize = 10, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+                badgeSp.Children.Add(dot);
+                badgeSp.Children.Add(badgeTxt);
+                badge.Child = badgeSp;
+
                 if (matched != null)
                 {
-                    badge.Background = BadgeRunning;
+                    badge.Background = BadgeRunningTint;
+                    badge.BorderBrush = MakeBrush("#A7F3D0");
+                    dot.Fill = BadgeRunning;
+                    badgeTxt.Foreground = MakeBrush("#047857");
                     badgeTxt.Text = "RUNNING";
                 }
                 else if (!string.IsNullOrWhiteSpace(sc.ProcessName))
                 {
-                    badge.Background = BadgeClosed;
-                    badgeTxt.Text = File.Exists(sc.ExecutablePath) ? "CLOSED (READY TO LAUNCH)" : "NOT RUNNING";
+                    badge.Background = BadgeClosedTint;
+                    badge.BorderBrush = MakeBrush("#FDE68A");
+                    dot.Fill = BadgeClosed;
+                    badgeTxt.Foreground = MakeBrush("#B45309");
+                    badgeTxt.Text = File.Exists(sc.ExecutablePath) ? "READY" : "CLOSED";
                 }
                 else
                 {
-                    badge.Background = BadgeEmpty;
-                    badgeTxt.Foreground = TextPrimary;
-                    badgeTxt.Text = "UNASSIGNED";
+                    badge.Background = BadgeEmptyTint;
+                    badge.BorderBrush = MakeBrush("#CBD5E1");
+                    dot.Fill = BadgeEmpty;
+                    badgeTxt.Foreground = TextMuted;
+                    badgeTxt.Text = "EMPTY";
                 }
-                badge.Child = badgeTxt;
                 Grid.SetColumn(badge, 1);
                 topRow.Children.Add(badge);
                 sp.Children.Add(topRow);
 
-                // Row 2: Open window dropdown
-                ComboBox cb = new ComboBox { Height = 29, Margin = new Thickness(0, 0, 0, 6), VerticalContentAlignment = VerticalAlignment.Center };
+                // Row 2: PS5 Dark Glass ComboBox
+                ComboBox cb = new ComboBox { Style = GetStyle("Ps5ComboBox"), Margin = new Thickness(0, 0, 0, 8) };
                 WindowDropdownItem noneItem = new WindowDropdownItem { Info = null, Label = "(None)", IsPlaceholder = true };
                 cb.Items.Add(noneItem);
 
@@ -1030,20 +1163,17 @@ namespace Tilex
                 }
                 cb.SelectedIndex = selectedIdx;
 
-                // Row 3: Optional exe path + browse
+                // Row 3: Optional exe path pill + Browse pill
                 Grid exeRow = new Grid();
                 exeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 exeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 TextBox exeBox = new TextBox
                 {
                     Text = sc.ExecutablePath ?? "",
-                    Height = 26,
-                    FontSize = 11.5,
-                    Background = BgDark,
+                    Height = 32,
+                    Style = GetStyle("Ps5TextBox"),
+                    FontSize = 11.2,
                     Foreground = TextMuted,
-                    BorderBrush = BorderSubtle,
-                    Padding = new Thickness(6, 3, 6, 3),
-                    VerticalContentAlignment = VerticalAlignment.Center,
                     ToolTip = "Optional executable path for Auto-Launch if this app isn't open"
                 };
                 exeBox.TextChanged += delegate
@@ -1051,13 +1181,17 @@ namespace Tilex
                     _currentPreset.Slots[slotIndex].ExecutablePath = exeBox.Text.Trim();
                     if (string.IsNullOrWhiteSpace(_currentPreset.Slots[slotIndex].ProcessName) && File.Exists(exeBox.Text.Trim()))
                     {
-                        _currentPreset.Slots[slotIndex].ProcessName = Path.GetFileNameWithoutExtension(exeBox.Text.Trim());
+                        _currentPreset.Slots[slotIndex].ProcessName = System.IO.Path.GetFileNameWithoutExtension(exeBox.Text.Trim());
                     }
                 };
-                Button browseBtn = MakeButton("Browse...", CardBg, TextPrimary, false);
-                browseBtn.Padding = new Thickness(9, 3, 9, 3);
-                browseBtn.Margin = new Thickness(6, 0, 0, 0);
-                browseBtn.FontSize = 11;
+                Button browseBtn = new Button
+                {
+                    Content = "Browse",
+                    Style = GetStyle("Ps5GlassButton"),
+                    Padding = new Thickness(13, 5, 13, 5),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    FontSize = 11.2
+                };
                 browseBtn.Click += delegate
                 {
                     Forms.OpenFileDialog dlg = new Forms.OpenFileDialog();
@@ -1066,7 +1200,7 @@ namespace Tilex
                     {
                         exeBox.Text = dlg.FileName;
                         _currentPreset.Slots[slotIndex].ExecutablePath = dlg.FileName;
-                        _currentPreset.Slots[slotIndex].ProcessName = Path.GetFileNameWithoutExtension(dlg.FileName);
+                        _currentPreset.Slots[slotIndex].ProcessName = System.IO.Path.GetFileNameWithoutExtension(dlg.FileName);
                         RebuildSlotControls();
                         UpdateMiniPreview();
                     }
@@ -1088,8 +1222,10 @@ namespace Tilex
                             _currentPreset.Slots[slotIndex].ExecutablePath = picked.Info.ExecutablePath;
                             exeBox.Text = picked.Info.ExecutablePath;
                         }
-                        badge.Background = BadgeRunning;
-                        badgeTxt.Foreground = MakeBrush("#08101C");
+                        badge.Background = BadgeRunningTint;
+                        badge.BorderBrush = MakeBrush("#A7F3D0");
+                        dot.Fill = BadgeRunning;
+                        badgeTxt.Foreground = MakeBrush("#047857");
                         badgeTxt.Text = "RUNNING";
                     }
                     else if (picked.Label == "(None)")
@@ -1097,9 +1233,11 @@ namespace Tilex
                         _currentPreset.Slots[slotIndex].ProcessName = "";
                         _currentPreset.Slots[slotIndex].ExecutablePath = "";
                         exeBox.Text = "";
-                        badge.Background = BadgeEmpty;
-                        badgeTxt.Foreground = TextPrimary;
-                        badgeTxt.Text = "UNASSIGNED";
+                        badge.Background = BadgeEmptyTint;
+                        badge.BorderBrush = MakeBrush("#CBD5E1");
+                        dot.Fill = BadgeEmpty;
+                        badgeTxt.Foreground = TextMuted;
+                        badgeTxt.Text = "EMPTY";
                     }
                     UpdateMiniPreview();
                 };
@@ -1148,7 +1286,7 @@ namespace Tilex
 
         private void UpdateMiniPreview()
         {
-            FillLayoutDiagram(_miniPreviewGrid, _currentPreset.Mode, _currentPreset.SplitX, _currentPreset.SplitX2, _currentPreset.SplitY, true);
+            FillLayoutDiagram(_miniPreviewGrid, _currentPreset.Mode, _currentPreset.SplitX, _currentPreset.SplitX2, _currentPreset.SplitY, true, false);
             int px = (int)Math.Round(_currentPreset.SplitX * 100);
             int py = (int)Math.Round(_currentPreset.SplitY * 100);
             if (_currentPreset.Mode == LayoutMode.ThreeColumns)
@@ -1158,15 +1296,15 @@ namespace Tilex
             }
             else if (_currentPreset.Mode == LayoutMode.TwoVertical)
             {
-                _ratioLabel.Text = string.Format("Left: {0}%  |  Right: {1}%", px, 100 - px);
+                _ratioLabel.Text = string.Format("Left {0}%   •   Right {1}%", px, 100 - px);
             }
             else if (_currentPreset.Mode == LayoutMode.TwoHorizontal)
             {
-                _ratioLabel.Text = string.Format("Top: {0}%  |  Bottom: {1}%", py, 100 - py);
+                _ratioLabel.Text = string.Format("Top {0}%   •   Bottom {1}%", py, 100 - py);
             }
             else
             {
-                _ratioLabel.Text = string.Format("X: {0}% / {1}%   •   Y: {2}% / {3}%", px, 100 - px, py, 100 - py);
+                _ratioLabel.Text = string.Format("X  {0}% / {1}%     •     Y  {2}% / {3}%", px, 100 - px, py, 100 - py);
             }
         }
 
@@ -1190,7 +1328,7 @@ namespace Tilex
         {
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                SetStatus(string.Format("Resized live — {0}  (click Save/Update to persist)", _ratioLabel.Text));
+                SetStatus(string.Format("Resized live — {0}  (click Save / Update to persist)", _ratioLabel.Text));
             }));
         }
 
@@ -1215,7 +1353,6 @@ namespace Tilex
             int selfPid = Process.GetCurrentProcess().Id;
             List<WindowInfo> live = Win32.GetOpenWindows(selfPid);
 
-            // 1. Live handles from currently applied split group (re-match by ProcessName if a handle went stale)
             for (int i = 0; i < _activeManagedSlots.Count; i++)
             {
                 ManagedSlot ms = _activeManagedSlots[i];
@@ -1244,7 +1381,6 @@ namespace Tilex
                 }
             }
 
-            // 2. If nothing was applied yet in this session (e.g. after Tilex restart), try persisted LastAppliedSlots
             if (result.Count == 0 && _store.LastAppliedSlots != null && _store.LastAppliedSlots.Count > 0)
             {
                 for (int i = 0; i < _store.LastAppliedSlots.Count; i++)
@@ -1257,7 +1393,6 @@ namespace Tilex
                 }
             }
 
-            // 3. Fallback: match open apps assigned in the currently selected preset/picker slots
             if (result.Count == 0)
             {
                 LayoutMeta meta = LayoutMeta.Get(_currentPreset.Mode);
@@ -1275,9 +1410,6 @@ namespace Tilex
             return result;
         }
 
-        private System.Windows.Threading.DispatcherTimer _maximizeVerifyTimer;
-        private List<WindowInfo> _pendingMaximizeTargets;
-
         private void MaximizeSplitApps()
         {
             if (_maximizeVerifyTimer != null)
@@ -1294,11 +1426,10 @@ namespace Tilex
                 return;
             }
 
-            // Hide seam dividers since the windows are now maximized
             if (_overlay.IsVisible)
             {
                 _overlay.Hide();
-                _toggleDividersBtn.Content = "Show Dividers";
+                _toggleDividersBtn.Content = "Show Seams";
             }
 
             List<IntPtr> initialMaxHandles = new List<IntPtr>();
@@ -1315,7 +1446,6 @@ namespace Tilex
                 Win32.BringGroupToFront(initialMaxHandles);
             }
 
-            // Schedule a second verification & retry pass after 100ms for every split window
             _pendingMaximizeTargets = targets;
             _maximizeVerifyTimer = new System.Windows.Threading.DispatcherTimer();
             _maximizeVerifyTimer.Interval = TimeSpan.FromMilliseconds(100);
@@ -1353,7 +1483,6 @@ namespace Tilex
                 IntPtr h = w.Handle;
                 if (h == IntPtr.Zero || !Win32.IsWindow(h))
                 {
-                    // Re-match by ProcessName if a window handle was replaced
                     SlotConfig tmp = new SlotConfig { ProcessName = w.ProcessName, TitleContains = "" };
                     WindowInfo rematch = LayoutEngine.FindMatchingWindow(tmp, live, usedHandles);
                     if (rematch != null)
@@ -1373,7 +1502,6 @@ namespace Tilex
                 bool isMax = !Win32.IsIconic(h) && Win32.IsZoomed(h);
                 if (!isMax)
                 {
-                    // Second attempt after 100ms
                     isMax = Win32.MaximizeWindow(h) && !Win32.IsIconic(h) && Win32.IsZoomed(h);
                     if (isMax) retriedNames.Add(label);
                 }
@@ -1420,7 +1548,7 @@ namespace Tilex
             if (_overlay.IsVisible)
             {
                 _overlay.Hide();
-                _toggleDividersBtn.Content = "Show Dividers";
+                _toggleDividersBtn.Content = "Show Seams";
                 SetStatus("Live seam dividers hidden.");
             }
             else
@@ -1428,8 +1556,8 @@ namespace Tilex
                 PixelRect wa = LayoutEngine.GetWorkingArea(_store.MonitorIndex);
                 _overlay.Configure(_currentPreset.Mode, wa, _currentPreset.SplitX, _currentPreset.SplitX2, _currentPreset.SplitY, _currentPreset.GapPixels, _activeManagedSlots);
                 _overlay.Show();
-                _toggleDividersBtn.Content = "Hide Dividers";
-                SetStatus("Live seam dividers enabled — visible only when focused on your split windows or Tilex.");
+                _toggleDividersBtn.Content = "Hide Seams";
+                SetStatus("Live seams enabled — visible only when focused on your split windows or Tilex.");
             }
         }
 
@@ -1481,8 +1609,6 @@ namespace Tilex
                 }
             }
 
-            // Push Tilex behind the split workspace so it never covers the 4 quadrants right after Apply,
-            // then atomically raise all selected split windows together as one block above unrelated apps.
             IntPtr selfHwnd = new WindowInteropHelper(this).Handle;
             Win32.SendWindowToBack(selfHwnd);
             List<IntPtr> tiledHandles = new List<IntPtr>();
@@ -1497,10 +1623,9 @@ namespace Tilex
             {
                 _overlay.Configure(_currentPreset.Mode, wa, _currentPreset.SplitX, _currentPreset.SplitX2, _currentPreset.SplitY, _currentPreset.GapPixels, _activeManagedSlots);
                 _overlay.Show();
-                _toggleDividersBtn.Content = "Hide Dividers";
+                _toggleDividersBtn.Content = "Hide Seams";
             }
 
-            // Persist the last applied split group so tray actions survive Tilex restarts
             _store.LastAppliedSlots = new List<SlotConfig>();
             for (int i = 0; i < meta.SlotCount; i++)
             {
