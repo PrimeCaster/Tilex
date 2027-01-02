@@ -13,10 +13,11 @@ namespace Tilex
 
         private DividerOverlay _owner;
         private bool _dragging;
-        private Color _idleColor = Color.FromArgb(40, 52, 74);
-        private Color _hoverColor = Color.FromArgb(56, 189, 248);
-        private Color _dragColor = Color.FromArgb(96, 165, 250);
+        private Color _idleColor = Color.FromArgb(203, 213, 225);
+        private Color _hoverColor = Color.FromArgb(0, 112, 255);
+        private Color _dragColor = Color.FromArgb(37, 99, 235);
         private bool _isCenter;
+        private bool _hovered;
 
         public SeamBarForm(DividerOverlay owner, SeamHandleDef def)
         {
@@ -31,12 +32,13 @@ namespace Tilex
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
             DoubleBuffered = true;
-            BackColor = _isCenter ? Color.FromArgb(56, 189, 248) : _idleColor;
-            Opacity = _isCenter ? 0.85 : 0.42;
+            BackColor = _isCenter ? Color.FromArgb(248, 251, 255) : _idleColor;
+            Opacity = _isCenter ? 0.94 : 0.45;
 
             if (_isCenter)
             {
                 Cursor = Cursors.SizeAll;
+                ApplyCircularRegion();
             }
             else if (DragX)
             {
@@ -88,35 +90,74 @@ namespace Tilex
             Win32.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_HIDEWINDOW | 0x0001 | 0x0002);
         }
 
+        private void ApplyCircularRegion()
+        {
+            System.Drawing.Drawing2D.GraphicsPath gp = new System.Drawing.Drawing2D.GraphicsPath();
+            gp.AddEllipse(0, 0, Math.Max(4, Width), Math.Max(4, Height));
+            Region = new Region(gp);
+        }
+
         private void OnBarPaint(object sender, PaintEventArgs e)
         {
-            if (!_isCenter) return;
             Graphics g = e.Graphics;
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (Pen pen = new Pen(Color.FromArgb(240, 245, 255), 2f))
+            if (_isCenter)
             {
-                int cx = Width / 2;
-                int cy = Height / 2;
-                g.DrawLine(pen, cx - 6, cy, cx + 6, cy);
-                g.DrawLine(pen, cx, cy - 6, cx, cy + 6);
+                Color ringCol = (_hovered || _dragging) ? Color.FromArgb(255, 255, 255) : Color.FromArgb(0, 112, 255);
+                using (Pen ring = new Pen(ringCol, 1.8f))
+                {
+                    g.DrawEllipse(ring, 1, 1, Width - 3, Height - 3);
+                }
+                Color plusCol = (_hovered || _dragging) ? Color.FromArgb(255, 255, 255) : Color.FromArgb(0, 112, 255);
+                using (Pen pen = new Pen(plusCol, 2f))
+                {
+                    pen.StartCap = System.Drawing.Drawing2D.LineCap.Round;
+                    pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+                    int cx = Width / 2;
+                    int cy = Height / 2;
+                    g.DrawLine(pen, cx - 5, cy, cx + 5, cy);
+                    g.DrawLine(pen, cx, cy - 5, cx, cy + 5);
+                }
+                return;
+            }
+
+            if (_hovered || _dragging)
+            {
+                using (SolidBrush grip = new SolidBrush(Color.FromArgb(240, 248, 255)))
+                {
+                    if (DragX)
+                    {
+                        int gy = Math.Max(0, (Height - 64) / 2);
+                        g.FillRectangle(grip, (Width - 4) / 2, gy, 4, Math.Min(64, Height));
+                    }
+                    else
+                    {
+                        int gx = Math.Max(0, (Width - 64) / 2);
+                        g.FillRectangle(grip, gx, (Height - 4) / 2, Math.Min(64, Width), 4);
+                    }
+                }
             }
         }
 
         private void OnBarEnter(object sender, EventArgs e)
         {
+            _hovered = true;
             if (!_dragging)
             {
                 BackColor = _hoverColor;
-                Opacity = _isCenter ? 0.96 : 0.85;
+                Opacity = _isCenter ? 0.96 : 0.88;
+                Invalidate();
             }
         }
 
         private void OnBarLeave(object sender, EventArgs e)
         {
+            _hovered = false;
             if (!_dragging)
             {
-                BackColor = _isCenter ? Color.FromArgb(56, 189, 248) : _idleColor;
-                Opacity = _isCenter ? 0.85 : 0.42;
+                BackColor = _isCenter ? Color.FromArgb(248, 251, 255) : _idleColor;
+                Opacity = _isCenter ? 0.94 : 0.45;
+                Invalidate();
             }
         }
 
@@ -127,6 +168,7 @@ namespace Tilex
             Capture = true;
             BackColor = _dragColor;
             Opacity = 0.95;
+            Invalidate();
             _owner.BeginDrag();
         }
 
@@ -145,8 +187,9 @@ namespace Tilex
             if (!_dragging) return;
             _dragging = false;
             Capture = false;
-            BackColor = _isCenter ? Color.FromArgb(56, 189, 248) : _idleColor;
-            Opacity = _isCenter ? 0.85 : 0.42;
+            BackColor = _isCenter ? Color.FromArgb(248, 251, 255) : _idleColor;
+            Opacity = _isCenter ? 0.94 : 0.45;
+            Invalidate();
             _owner.EndDrag();
         }
 
