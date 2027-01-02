@@ -1,6 +1,6 @@
-# Tilex (`v0.8.9`)
+# Tilex (`v0.9`)
 
-**Tilex** is a lightweight, standalone, native **Windows 10/11** window layout manager built in **C# / WPF (.NET Framework 4.x)** with **zero external dependencies or installers**.
+**Tilex** is a lightweight, standalone, native **Windows 10/11** window layout manager built in **C# / WPF (.NET Framework 4.x)** with **zero external dependencies or installers**, styled in **light frosted glassmorphism with rounded card/tile minimalism** (PS5 / visionOS / Fluent inspired).
 
 It lets you choose a **2-split**, **3-split**, or **4-split (2×2)** screen layout visually, assign open windows (or saved presets with optional auto-launch), tile them with **pixel-exact DPI & DWM border compensation**, and **resize adjacent windows simultaneously** using live draggable seam dividers.
 
@@ -84,7 +84,7 @@ Zero NuGet packages or external SDKs required — compiles with the built-in Win
 ```powershell
 powershell -ExecutionPolicy Bypass -File ".\build.ps1"
 ```
-Outputs standalone executable: **`.\bin\Tilex.exe`** (~74 KB).
+Outputs standalone executable: **`.\bin\Tilex.exe`** (~120 KB).
 
 ### Quick Start
 1. Run `.\bin\Tilex.exe`.
@@ -107,11 +107,12 @@ Tilex/
 ├── README.md               # Full documentation
 └── src/
     ├── Program.cs          # Single-instance entry point, DPI init, error guard
+    ├── Ps5Theme.cs         # Light frosted glassmorphism WPF control templates (PS5-inspired)
     ├── Models.cs           # Layout modes, slots, presets, JSON serializer
     ├── Win32.cs            # P/Invoke: enumeration, DWM bounds, EnsureRestored, MaximizeWindow, BringGroupToFront
     ├── LayoutEngine.cs     # Split rect & seam math for all 6 modes + window matching
-    ├── DividerOverlay.cs   # Live topmost draggable seam bars + smart focus auto-hide + keep-group-together
-    └── MainWindow.cs       # Dark-mode WPF Layout Picker, presets, hotkeys, tray icon, 100ms maximize retry
+    ├── DividerOverlay.cs   # Light frosted draggable seam pills + circular '+' center disc + smart auto-hide
+    └── MainWindow.cs       # Frameless rounded glass Layout Picker, presets, hotkeys, tray icon, 100ms maximize retry
 ```
 
 ## Notes & Known Windows Limits
